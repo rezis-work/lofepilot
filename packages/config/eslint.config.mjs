@@ -1,8 +1,3 @@
-import eslint from '@eslint/js';
+import { createConfig } from './create-eslint-config.mjs';
 
-export default [
-  {
-    ignores: ['dist/**', 'node_modules/**'],
-  },
-  eslint.configs.recommended,
-];
+export default createConfig(import.meta.dirname);
