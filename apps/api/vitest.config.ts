@@ -20,7 +20,10 @@ export default defineConfig({
   ],
   test: {
     environment: 'node',
-    include: ['test/**/*.e2e-spec.ts'],
+    include: ['test/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
+    env: {
+      NODE_ENV: 'test',
+    },
     setupFiles: ['./test/setup.ts'],
     fileParallelism: false,
   },

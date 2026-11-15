@@ -4,37 +4,24 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
+import { EnvValidationError, loadWorkerEnv } from './config/env.js';
 
-const DEFAULT_PORT = 3001;
 const logger = new Logger('Bootstrap');
 
 async function bootstrap(): Promise<void> {
+  const env = loadWorkerEnv();
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
   app.enableShutdownHooks();
-
-  const host = process.env['HOST'] ?? '0.0.0.0';
-  const port = resolvePort(process.env['PORT'], DEFAULT_PORT);
-  await app.listen(port, host);
-
-  logger.log(`listening on http://${host}:${String(port)}`);
-}
-
-// PR-B1.2 replaces this with the shared environment schema.
-function resolvePort(raw: string | undefined, fallback: number): number {
-  if (raw === undefined || raw === '') {
-    return fallback;
-  }
-
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`PORT must be an integer from 1 to 65535, received ${raw}`);
-  }
-
-  return port;
+  await app.listen(env.PORT, env.HOST);
+  logger.log(`listening on http://${env.HOST}:${String(env.PORT)}`);
 }
 
 bootstrap().catch((error: unknown) => {
-  const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-  logger.error(message);
+  if (error instanceof EnvValidationError) {
+    logger.error(error.message);
+  } else {
+    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    logger.error(message);
+  }
   process.exit(1);
 });
