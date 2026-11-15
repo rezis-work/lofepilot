@@ -2,12 +2,13 @@
 
 Backend for LifePilot, an AI personal life manager that turns voice and chat into tasks, reminders, schedules, and plans.
 
-This repository is a pnpm + Turborepo monorepo. The API and the worker are NestJS applications on the Fastify adapter. Shared zod schemas live in `@lifepilot/shared`. Environment validation lives in `@lifepilot/config`. Postgres, Upstash, LLM, and Bank of Georgia clients are not wired in yet; the directories below are reserved for them.
+This repository is a pnpm + Turborepo monorepo. The API and the worker are NestJS applications on the Fastify adapter. Shared zod schemas live in `@lifepilot/shared`. Environment validation lives in `@lifepilot/config`. Drizzle talks to PostgreSQL. Upstash Redis, QStash beyond a local delivery probe, LLM, and Bank of Georgia clients are not wired in yet.
 
 ## Requirements
 
 - Node.js 26 LTS (`.nvmrc` pins 26.13.1, the current Active LTS)
 - pnpm 12.21.0
+- Docker, for the local stack and for `pnpm test` (the migration test and the QStash delivery test start containers)
 
 Node 26 does not ship Corepack. Install pnpm with:
 
@@ -23,14 +24,18 @@ pnpm install
 
 ## Scripts
 
-| Script           | What it does                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------- |
-| `pnpm dev`       | Builds shared packages, then boots the API on port 3000 and the worker on port 3001 |
-| `pnpm build`     | Compiles shared, the API, and the worker                                            |
-| `pnpm lint`      | ESLint (type-aware in TypeScript packages)                                          |
-| `pnpm typecheck` | `tsc --noEmit` with `strict` on                                                     |
-| `pnpm test`      | Vitest, including a Supertest smoke test for `GET /health` on each app              |
-| `pnpm format`    | Prettier                                                                            |
+| Script              | What it does                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | Builds shared packages, then boots the API on port 3000 and the worker on port 3001           |
+| `pnpm build`        | Compiles shared packages, the API, the worker, and the scripts                                |
+| `pnpm lint`         | ESLint (type-aware in TypeScript packages)                                                    |
+| `pnpm typecheck`    | `tsc --noEmit` with `strict` on                                                               |
+| `pnpm test`         | Vitest. Health checks, the env schema, a Postgres migration test, and a local QStash delivery |
+| `pnpm db:migrate`   | Apply `drizzle/` to `DATABASE_URL` after the API and script build                             |
+| `pnpm db:seed`      | Insert the demo user `demo@lifepilot.local`. Safe to run again                                |
+| `pnpm db:generate`  | Write a SQL migration from `apps/api/src/db/schema.ts`                                        |
+| `pnpm qstash:smoke` | Publish one signed ping through the local QStash server to the worker                         |
+| `pnpm format`       | Prettier                                                                                      |
 
 ## Environment
 
@@ -38,15 +43,44 @@ Copy `.env.example` to `.env` for local development. `.env` is gitignored. Do no
 
 `@lifepilot/config` validates the environment before `NestFactory.create`. A missing or malformed variable throws `EnvValidationError` and the process exits. The message names each variable and the problem. It does not print the value.
 
-| Tier     | When it is required                                                                                                                                                            |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| runtime  | Always. Unset `NODE_ENV`, `HOST`, and `PORT` fall back to `development`, `0.0.0.0`, and 3000 (API) or 3001 (worker). Public base URLs for Kimi, OpenAI, and BOG have defaults. |
-| deployed | `NODE_ENV` is `staging` or `production`. This is the B1 infrastructure set: `DATABASE_URL`, Upstash Redis, QStash, Vector, `PUBLIC_API_URL`, and `JOBS_BASE_URL`.              |
-| optional | Not required yet. A value that is present must still be well formed. `OPTIONAL_UNTIL` in `packages/config/src/env.ts` names the phase that should promote the key to deployed. |
+| Tier     | When it is required                                                                                                                                                                                                                                                                                             |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| runtime  | Always. Unset `NODE_ENV`, `HOST`, and `PORT` fall back to `development`, `0.0.0.0`, and 3000 (API) or 3001 (worker). Public base URLs for Kimi, OpenAI, and BOG have defaults.                                                                                                                                  |
+| deployed | `NODE_ENV` is `staging` or `production`. This is the B1 infrastructure set: `DATABASE_URL`, Upstash Redis, QStash, Vector, `PUBLIC_API_URL`, and `JOBS_BASE_URL`. `DATABASE_URL` stays optional for HTTP boot in `development` and `test`. Migrate, seed, and `createDatabase` require it in every environment. |
+| optional | Not required yet. A value that is present must still be well formed. `OPTIONAL_UNTIL` in `packages/config/src/env.ts` names the phase that should promote the key to deployed.                                                                                                                                  |
 
-`development` and `test` boot with no integration credentials. Blank values count as unset. In deployed environments the platform secret store injects variables into the process environment. That environment wins over `.env`, and `.env` is not read when `NODE_ENV` is `test`, `staging`, or `production`.
+HTTP boot in `development` and `test` does not need integration credentials. Blank values count as unset. In deployed environments the platform secret store injects variables into the process environment. That environment wins over `.env`, and `.env` is not read when `NODE_ENV` is `test`, `staging`, or `production`.
 
 Leave `PORT` unset in the shared `.env` when `pnpm dev` starts both processes. One `PORT` would apply to both.
+
+Nest does not open Postgres during boot. `pnpm dev` and `GET /health` still succeed when `DATABASE_URL` is unset. `pnpm db:migrate` and `pnpm db:seed` exit with `EnvValidationError` when it is missing, and they do not print the URL.
+
+## Local stack
+
+```bash
+docker compose up -d --wait
+cp .env.example .env
+pnpm db:migrate
+pnpm db:seed
+```
+
+| Service             | Address                                 | What it is                                                |
+| ------------------- | --------------------------------------- | --------------------------------------------------------- |
+| Postgres 18         | `localhost:5432`                        | `postgres://lifepilot:lifepilot@localhost:5432/lifepilot` |
+| Redis               | `localhost:6379`                        | Offline Redis. Deployed cache stays on Upstash            |
+| MinIO-compatible S3 | `localhost:9000` (console `9001`)       | Silo image. User `lifepilot`, password `lifepilot`        |
+| Mailpit             | SMTP `1025`, UI `http://127.0.0.1:8025` | Local email inbox                                         |
+| OTel collector      | gRPC `4317`, HTTP `4318`                | Prints OTLP to its log. The apps do not export yet        |
+| QStash dev server   | `http://127.0.0.1:8080` (logs `8081`)   | `qstash dev`. Reaches the host as `host.docker.internal`  |
+
+To prove a signed delivery, start the worker with the `.env` from `.env.example` (it contains the published local-dev signing keys) and run:
+
+```bash
+pnpm --filter @lifepilot/worker dev
+pnpm qstash:smoke
+```
+
+`POST /jobs/ping` checks `Upstash-Signature` and returns 401 or 503 otherwise. The job package, retries, and DLQ arrive in B4.2.
 
 ## Health
 
@@ -61,8 +95,8 @@ The worker reports `"service": "worker"`. This is a process liveness check. Read
 ## Layout
 
 ```
-apps/api/          NestJS REST API (Fastify). modules/, common/, db/ are reserved
-apps/worker/       NestJS HTTP app. src/jobs/ will receive QStash deliveries
+apps/api/          NestJS REST API (Fastify). src/db is the Drizzle client and schema
+apps/worker/       NestJS HTTP app. POST /jobs/ping is the local QStash probe
 apps/admin/        Next.js console (later)
 packages/shared/   zod schemas and types
 packages/config/   tsconfig, ESLint, and the environment schema
@@ -71,9 +105,11 @@ packages/jobs/     QStash publisher and receiver (later)
 packages/vector/   Upstash Vector client (later)
 packages/bog/      Bank of Georgia client (later)
 packages/crypto/   envelope encryption (later)
+scripts/           migrate, seed, and the QStash smoke script
 config/            llm route table (later)
-drizzle/           SQL migrations (later)
+drizzle/           SQL migrations
+docker-compose.yml local Postgres, Redis, MinIO, Mailpit, OTel, QStash
 evals/ load/ infra/ docs/
 ```
 
-Only `apps/api`, `apps/worker`, `packages/shared`, and `packages/config` are pnpm workspace members. Add a package to `pnpm-workspace.yaml` when its PR starts.
+Workspace members are `apps/api`, `apps/worker`, `packages/shared`, `packages/config`, and `scripts`. Add a package to `pnpm-workspace.yaml` when its PR starts.

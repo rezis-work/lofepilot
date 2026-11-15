@@ -2,7 +2,7 @@
   "name": "@lifepilot/worker",
   "version": "0.0.0",
   "private": true,
-  "description": "LifePilot job worker (NestJS HTTP app). QStash deliveries land here in a later phase.",
+  "description": "LifePilot job worker (NestJS HTTP app). A signed ping endpoint proves local QStash delivery; the job framework arrives in B4.2.",
   "type": "module",
   "scripts": {
     "build": "nest build",
@@ -12,6 +12,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
+  "exports": {
+    "./qstash-local": {
+      "types": "./dist/jobs/qstash-local.d.ts",
+      "default": "./dist/jobs/qstash-local.js"
+    }
+  },
   "dependencies": {
     "@lifepilot/config": "workspace:*",
     "@lifepilot/shared": "workspace:*",
@@ -19,6 +25,7 @@
     "@nestjs/config": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
+    "@upstash/qstash": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"
   },
@@ -31,6 +38,7 @@
     "@types/supertest": "catalog:",
     "eslint": "catalog:",
     "supertest": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
     "unplugin-swc": "catalog:",
     "vitest": "catalog:"

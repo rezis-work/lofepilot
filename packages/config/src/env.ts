@@ -11,6 +11,11 @@ import { z } from 'zod';
  * - deployed: required when NODE_ENV is `staging` or `production`. Optional in
  *   `development` and `test`, so local boot and unit tests need no real credentials.
  *   Format is still checked whenever a value is set.
+ *   DATABASE_URL stays in this tier after the Drizzle client lands. Nest does
+ *   not open a connection during boot. createDatabase, migrate, and seed
+ *   require the variable in every environment and fail with EnvValidationError
+ *   when it is missing. B1.5 readiness is what should fail a probe when
+ *   Postgres is down, instead of refusing to boot the HTTP process.
  * - optional: not required in any environment yet. Validated only when set.
  *   `OPTIONAL_UNTIL` names the phase that should promote the key into
  *   `DEPLOYED_ENV_KEYS` once that code path ships. SENTRY_DSN stays optional

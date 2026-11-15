@@ -3,9 +3,14 @@ packages:
   - apps/worker
   - packages/shared
   - packages/config
+  - scripts
 
 allowBuilds:
   '@swc/core': true
+  cpu-features: true
+  esbuild: true
+  protobufjs: true
+  ssh2: true
 
 catalog:
   '@eslint/js': ^10.0.1
@@ -17,16 +22,24 @@ catalog:
   '@nestjs/schematics': ^12.0.13
   '@nestjs/testing': ^12.5.0
   '@swc/core': ^1.16.22
+  '@testcontainers/postgresql': ^12.2.1
   '@types/node': ^26.6.6
+  '@types/pg': ^8.23.1
   '@types/supertest': ^7.2.1
+  '@upstash/qstash': ^2.12.2
+  drizzle-kit: ^0.31.11
+  drizzle-orm: ^0.45.4
   eslint: ^10.15.0
+  pg: ^8.23.1
   prettier: ^3.10.1
   reflect-metadata: ^0.2.2
   rxjs: ^7.8.2
   supertest: ^7.3.2
   turbo: ^2.11.11
+  testcontainers: ^12.2.1
   typescript: ^6.0.3
   typescript-eslint: ^8.72.2
   unplugin-swc: ^2.0.0
+  uuid: ^14.0.3
   vitest: ^5.1.0
   zod: ^4.6.7

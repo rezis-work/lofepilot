@@ -12,6 +12,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
+  "exports": {
+    "./db": {
+      "types": "./dist/db/index.d.ts",
+      "default": "./dist/db/index.js"
+    }
+  },
   "dependencies": {
     "@lifepilot/config": "workspace:*",
     "@lifepilot/shared": "workspace:*",
@@ -19,19 +25,26 @@
     "@nestjs/config": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
     "reflect-metadata": "catalog:",
-    "rxjs": "catalog:"
+    "rxjs": "catalog:",
+    "uuid": "catalog:"
   },
   "devDependencies": {
     "@nestjs/cli": "catalog:",
     "@nestjs/schematics": "catalog:",
     "@nestjs/testing": "catalog:",
     "@swc/core": "catalog:",
+    "@testcontainers/postgresql": "catalog:",
     "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "@types/supertest": "catalog:",
+    "drizzle-kit": "catalog:",
     "eslint": "catalog:",
     "supertest": "catalog:",
     "typescript": "catalog:",
+    "testcontainers": "catalog:",
     "unplugin-swc": "catalog:",
     "vitest": "catalog:"
   }
