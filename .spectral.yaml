@@ -1,0 +1,3 @@
+# Public LifePilot API. B1.6 runs this same ruleset against the exported artefact.
+extends:
+  - spectral:oas

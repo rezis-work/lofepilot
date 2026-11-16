@@ -10,7 +10,9 @@
     "start": "node dist/main.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "openapi:export": "pnpm exec turbo run build --filter=@lifepilot/api && node dist/openapi.js",
+    "openapi:lint": "spectral lint openapi.json --ruleset ../../.spectral.yaml --fail-severity=error"
   },
   "exports": {
     "./db": {
@@ -24,17 +26,21 @@
     "@nestjs/common": "catalog:",
     "@nestjs/config": "catalog:",
     "@nestjs/core": "catalog:",
+    "@fastify/static": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
+    "@nestjs/swagger": "catalog:",
     "drizzle-orm": "catalog:",
     "pg": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
-    "uuid": "catalog:"
+    "uuid": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@nestjs/cli": "catalog:",
     "@nestjs/schematics": "catalog:",
     "@nestjs/testing": "catalog:",
+    "@stoplight/spectral-cli": "catalog:",
     "@swc/core": "catalog:",
     "@testcontainers/postgresql": "catalog:",
     "@types/node": "catalog:",
