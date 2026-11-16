@@ -1,0 +1,82 @@
+# Local development stack. Credentials in this file are for the local
+# containers only. Staging and production take secrets from the platform
+# secret store. Do not copy these passwords into a deployed environment.
+#
+# Postgres matches DATABASE_URL in .env.example:
+#   postgres://lifepilot:lifepilot@localhost:5432/lifepilot
+#
+# Redis here is an offline stand-in. Deployed cache, rate limits, and
+# pub/sub use Upstash Redis. This container does not speak the Upstash REST API.
+#
+# QStash is the official dev server (qstash dev). Its default user is the
+# published local-dev user, not a cloud token. The log API listens on 8081.
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: lifepilot
+      POSTGRES_PASSWORD: lifepilot
+      POSTGRES_DB: lifepilot
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lifepilot -d lifepilot']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  minio:
+    # Official minio/minio and quay.io/minio/minio are no longer anonymously
+    # pullable. Silo is a MinIO-compatible server with the same command,
+    # MINIO_ROOT_* variables, and S3 API.
+    image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: lifepilot
+      MINIO_ROOT_PASSWORD: lifepilot
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - minio:/data
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.139.0
+    command: ['--config=/etc/otel-collector.yaml']
+    volumes:
+      - ./docker/otel-collector.yaml:/etc/otel-collector.yaml:ro
+    ports:
+      - '4317:4317'
+      - '4318:4318'
+
+  qstash:
+    image: public.ecr.aws/upstash/qstash:latest
+    command: ['qstash', 'dev']
+    ports:
+      - '8080:8080'
+      - '8081:8081'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+volumes:
+  postgres:
+  minio:

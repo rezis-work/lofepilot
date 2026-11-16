@@ -1,0 +1,28 @@
+{
+  "name": "@lifepilot/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "LifePilot database migrate, seed, and local QStash smoke scripts.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "migrate": "node dist/migrate.js",
+    "seed": "node dist/seed.js",
+    "qstash:smoke": "node dist/qstash-smoke.js"
+  },
+  "dependencies": {
+    "@lifepilot/api": "workspace:*",
+    "@lifepilot/config": "workspace:*",
+    "@lifepilot/worker": "workspace:*",
+    "@upstash/qstash": "catalog:"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:"
+  }
+}
