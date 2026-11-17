@@ -24,18 +24,20 @@ pnpm install
 
 ## Scripts
 
-| Script              | What it does                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Builds shared packages, then boots the API on port 3000 and the worker on port 3001           |
-| `pnpm build`        | Compiles shared packages, the API, the worker, and the scripts                                |
-| `pnpm lint`         | ESLint (type-aware in TypeScript packages)                                                    |
-| `pnpm typecheck`    | `tsc --noEmit` with `strict` on                                                               |
-| `pnpm test`         | Vitest. Health checks, the env schema, a Postgres migration test, and a local QStash delivery |
-| `pnpm db:migrate`   | Apply `drizzle/` to `DATABASE_URL` after the API and script build                             |
-| `pnpm db:seed`      | Insert the demo user `demo@lifepilot.local`. Safe to run again                                |
-| `pnpm db:generate`  | Write a SQL migration from `apps/api/src/db/schema.ts`                                        |
-| `pnpm qstash:smoke` | Publish one signed ping through the local QStash server to the worker                         |
-| `pnpm format`       | Prettier                                                                                      |
+| Script                | What it does                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm dev`            | Builds shared packages, then boots the API on port 3000 and the worker on port 3001           |
+| `pnpm build`          | Compiles shared packages, the API, the worker, and the scripts                                |
+| `pnpm lint`           | ESLint (type-aware in TypeScript packages)                                                    |
+| `pnpm typecheck`      | `tsc --noEmit` with `strict` on                                                               |
+| `pnpm test`           | Vitest. Health checks, the env schema, a Postgres migration test, and a local QStash delivery |
+| `pnpm db:migrate`     | Apply `drizzle/` to `DATABASE_URL` after the API and script build                             |
+| `pnpm db:seed`        | Insert the demo user `demo@lifepilot.local`. Safe to run again                                |
+| `pnpm db:generate`    | Write a SQL migration from `apps/api/src/db/schema.ts`                                        |
+| `pnpm qstash:smoke`   | Publish one signed ping through the local QStash server to the worker                         |
+| `pnpm openapi:export` | Write `apps/api/openapi.json` from the Nest routes. Does not need `DATABASE_URL`              |
+| `pnpm openapi:lint`   | Export the spec, then Spectral-lint it with `.spectral.yaml`                                  |
+| `pnpm format`         | Prettier                                                                                      |
 
 ## Environment
 
@@ -80,7 +82,7 @@ pnpm --filter @lifepilot/worker dev
 pnpm qstash:smoke
 ```
 
-`POST /jobs/ping` checks `Upstash-Signature` and returns 401 or 503 otherwise. The job package, retries, and DLQ arrive in B4.2.
+`POST /jobs/ping` checks `Upstash-Signature` against the raw body bytes. It returns 401 or 503 as `application/problem+json` otherwise, and the response does not include the signature or the body. The job package, retries, and DLQ arrive in B4.2. The route is not part of the public OpenAPI document.
 
 ## Health
 
@@ -91,6 +93,45 @@ pnpm qstash:smoke
 ```
 
 The worker reports `"service": "worker"`. This is a process liveness check. Readiness probes (Postgres, Upstash Redis) arrive in PR-B1.5.
+
+Send `X-Request-Id` to correlate a call. The API and the worker echo it. A missing or unsafe value is replaced with a UUID. Until tracing arrives in B1.5, that same value is `traceId` on every error.
+
+## Errors
+
+Failed HTTP calls return RFC 9457 `application/problem+json`:
+
+```json
+{
+  "type": "urn:lifepilot:problem:validation-error",
+  "title": "Validation failed",
+  "status": 400,
+  "traceId": "client-123",
+  "detail": "The request failed validation.",
+  "instance": "/v1/example",
+  "errors": [
+    {
+      "path": "service",
+      "code": "invalid_value",
+      "message": "Invalid option: expected one of \"api\"|\"worker\""
+    }
+  ]
+}
+```
+
+`type`, `title`, `status`, and `traceId` are always present. `detail` and `instance` are present when they add information. `errors` is present for zod validation. Unknown failures stay a generic 500. The response does not include the stack or the rejected value. Boot-time environment errors still exit in `main.ts` before Nest, so this filter does not see them.
+
+Request bodies on the API are validated with `ZodValidationPipe` and a schema from `@lifepilot/shared`.
+
+## OpenAPI
+
+With the API running, the UI is at `http://localhost:3000/docs` and the document is at `http://localhost:3000/openapi.json`.
+
+```bash
+pnpm --filter @lifepilot/api openapi:export
+pnpm --filter @lifepilot/api openapi:lint
+```
+
+The export boots the API module and writes `apps/api/openapi.json`. That file is gitignored. CI in B1.6 publishes it. Spectral uses `.spectral.yaml`. Generating the document does not connect to Postgres. `users` is not in this spec; B2.1 extends that table.
 
 ## Layout
 

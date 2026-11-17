@@ -18,8 +18,15 @@ export function installRawBodyParser(app: NestFastifyApplication): void {
     }
     try {
       done(null, JSON.parse(raw) as unknown);
-    } catch (error) {
-      done(error instanceof Error ? error : new Error('Invalid JSON'), undefined);
+    } catch {
+      // A SyntaxError message quotes the payload. Keep that text off the wire.
+      const error = new Error('The request body is not valid JSON.') as Error & {
+        statusCode: number;
+        code: string;
+      };
+      error.statusCode = 400;
+      error.code = 'LIFEPILOT_INVALID_JSON';
+      done(error, undefined);
     }
   });
 }

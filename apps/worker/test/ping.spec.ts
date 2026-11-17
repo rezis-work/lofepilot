@@ -1,5 +1,6 @@
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
+import { problemDetailsSchema, problemType } from '@lifepilot/shared';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
@@ -45,10 +46,19 @@ describe('POST /jobs/ping', () => {
     try {
       const response = await request(app.getHttpServer())
         .post('/jobs/ping')
+        .set('X-Request-Id', 'ping-503')
         .send({ probe: 'b1.3' })
         .expect(503);
-      expect(JSON.stringify(response.body)).toContain('QSTASH_CURRENT_SIGNING_KEY');
-      expect(JSON.stringify(response.body)).not.toContain('b1.3');
+      expect(response.headers['content-type']).toMatch(/application\/problem\+json/);
+      const problem = problemDetailsSchema.parse(response.body);
+      expect(problem).toMatchObject({
+        type: problemType('service-unavailable'),
+        status: 503,
+        traceId: 'ping-503',
+        instance: '/jobs/ping',
+      });
+      expect(problem.detail).toContain('QSTASH_CURRENT_SIGNING_KEY');
+      expect(JSON.stringify(problem)).not.toContain('b1.3');
     } finally {
       await app.close();
     }
@@ -60,15 +70,42 @@ describe('POST /jobs/ping', () => {
     const app = await boot();
     try {
       const missing = await request(app.getHttpServer()).post('/jobs/ping').send({}).expect(401);
-      expect(JSON.stringify(missing.body)).toContain('missing Upstash-Signature');
+      const missingProblem = problemDetailsSchema.parse(missing.body);
+      expect(missingProblem).toMatchObject({
+        type: problemType('unauthorized'),
+        status: 401,
+      });
+      expect(missingProblem.detail).toContain('missing Upstash-Signature');
+      expect(missing.headers['x-request-id']).toBe(missingProblem.traceId);
 
       const invalid = await request(app.getHttpServer())
         .post('/jobs/ping')
         .set('Upstash-Signature', 'not-a-real-signature')
         .send({})
         .expect(401);
-      expect(JSON.stringify(invalid.body)).toContain('invalid Upstash-Signature');
-      expect(JSON.stringify(invalid.body)).not.toContain('not-a-real-signature');
+      const invalidProblem = problemDetailsSchema.parse(invalid.body);
+      expect(invalidProblem.detail).toContain('invalid Upstash-Signature');
+      expect(JSON.stringify(invalidProblem)).not.toContain('not-a-real-signature');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('does not echo an invalid JSON body', async () => {
+    process.env['QSTASH_CURRENT_SIGNING_KEY'] = QSTASH_LOCAL_DEV.currentSigningKey;
+    process.env['QSTASH_NEXT_SIGNING_KEY'] = QSTASH_LOCAL_DEV.nextSigningKey;
+    const app = await boot();
+    try {
+      const response = await request(app.getHttpServer())
+        .post('/jobs/ping')
+        .set('content-type', 'application/json')
+        .set('Upstash-Signature', 'not-a-real-signature')
+        .send('secret-marker')
+        .expect(400);
+      const problem = problemDetailsSchema.parse(response.body);
+      expect(problem.type).toBe(problemType('invalid-json'));
+      expect(JSON.stringify(problem)).not.toContain('secret-marker');
+      expect(JSON.stringify(problem)).not.toContain('not-a-real-signature');
     } finally {
       await app.close();
     }

@@ -17,7 +17,9 @@
     "db:generate": "pnpm --filter @lifepilot/api exec drizzle-kit generate",
     "db:migrate": "pnpm exec turbo run build --filter=@lifepilot/scripts && pnpm --filter @lifepilot/scripts migrate",
     "db:seed": "pnpm exec turbo run build --filter=@lifepilot/scripts && pnpm --filter @lifepilot/scripts seed",
-    "qstash:smoke": "pnpm exec turbo run build --filter=@lifepilot/scripts && pnpm --filter @lifepilot/scripts qstash:smoke"
+    "qstash:smoke": "pnpm exec turbo run build --filter=@lifepilot/scripts && pnpm --filter @lifepilot/scripts qstash:smoke",
+    "openapi:export": "pnpm --filter @lifepilot/api openapi:export",
+    "openapi:lint": "pnpm openapi:export && pnpm --filter @lifepilot/api openapi:lint"
   },
   "devDependencies": {
     "prettier": "catalog:",
