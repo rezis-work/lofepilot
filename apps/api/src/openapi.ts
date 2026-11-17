@@ -133,7 +133,10 @@ function withProblemContract(document: OpenAPIObject): OpenAPIObject {
           ...(ok.headers ?? {}),
           'X-Request-Id': { $ref: '#/components/headers/RequestId' },
         };
-        if (path === '/health' && method === 'get') {
+        if (
+          (path === '/health' || path === '/health/live' || path === '/health/ready') &&
+          method === 'get'
+        ) {
           ok.content = {
             'application/json': {
               schema: { $ref: '#/components/schemas/HealthResponse' },

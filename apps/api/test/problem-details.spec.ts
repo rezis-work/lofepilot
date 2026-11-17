@@ -1,4 +1,11 @@
 import { type ArgumentsHost, BadRequestException, NotFoundException } from '@nestjs/common';
+import { context, trace } from '@opentelemetry/api';
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  StackContextManager,
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import {
   PROBLEM_CONTENT_TYPE,
   healthResponseSchema,
@@ -99,6 +106,29 @@ describe('problem details filter', () => {
       instance: '/probe',
     });
     expect(JSON.stringify(problem)).not.toContain('secret-marker');
+  });
+
+  it('uses the active span trace id and keeps the request id header', async () => {
+    const manager = new StackContextManager().enable();
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter: new InMemorySpanExporter() })],
+    });
+    expect(context.setGlobalContextManager(manager)).toBe(true);
+    expect(trace.setGlobalTracerProvider(provider)).toBe(true);
+    try {
+      trace.getTracer('problem-details').startActiveSpan('probe', (span) => {
+        const response = capture(new NotFoundException('Cannot GET /missing'));
+        const problem = problemDetailsSchema.parse(response.body);
+        expect(problem.traceId).toBe(span.spanContext().traceId);
+        expect(problem.traceId).not.toBe('req-unit');
+        expect(response.headers['x-request-id']).toBe('req-unit');
+        span.end();
+      });
+    } finally {
+      await provider.shutdown();
+      trace.disable();
+      context.disable();
+    }
   });
 
   it('maps a missing route', () => {

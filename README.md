@@ -47,7 +47,7 @@ Copy `.env.example` to `.env` for local development. `.env` is gitignored. Do no
 
 | Tier     | When it is required                                                                                                                                                                                                                                                                                             |
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| runtime  | Always. Unset `NODE_ENV`, `HOST`, and `PORT` fall back to `development`, `0.0.0.0`, and 3000 (API) or 3001 (worker). Public base URLs for Kimi, OpenAI, and BOG have defaults.                                                                                                                                  |
+| runtime  | Always. Unset `NODE_ENV`, `HOST`, and `PORT` fall back to `development`, `0.0.0.0`, and 3000 (API) or 3001 (worker). Public base URLs for Kimi, OpenAI, and BOG have defaults. `OTEL_SERVICE_NAME` defaults to `lifepilot-api` or `lifepilot-worker`.                                                           |
 | deployed | `NODE_ENV` is `staging` or `production`. This is the B1 infrastructure set: `DATABASE_URL`, Upstash Redis, QStash, Vector, `PUBLIC_API_URL`, and `JOBS_BASE_URL`. `DATABASE_URL` stays optional for HTTP boot in `development` and `test`. Migrate, seed, and `createDatabase` require it in every environment. |
 | optional | Not required yet. A value that is present must still be well formed. `OPTIONAL_UNTIL` in `packages/config/src/env.ts` names the phase that should promote the key to deployed.                                                                                                                                  |
 
@@ -55,7 +55,7 @@ HTTP boot in `development` and `test` does not need integration credentials. Bla
 
 Leave `PORT` unset in the shared `.env` when `pnpm dev` starts both processes. One `PORT` would apply to both.
 
-Nest does not open Postgres during boot. `pnpm dev` and `GET /health` still succeed when `DATABASE_URL` is unset. `pnpm db:migrate` and `pnpm db:seed` exit with `EnvValidationError` when it is missing, and they do not print the URL.
+Nest does not open Postgres during boot, and `AppModule` does not import `DatabaseModule`. `pnpm dev`, `GET /health`, and `pnpm --filter @lifepilot/api openapi:export` still succeed when `DATABASE_URL` is unset. `pnpm db:migrate` and `pnpm db:seed` exit with `EnvValidationError` when it is missing, and they do not print the URL. Readiness checks the database lazily on `GET /health/ready` with a short-lived client, so a missing or down database fails that probe and does not stop the process from booting.
 
 ## Local stack
 
@@ -66,14 +66,14 @@ pnpm db:migrate
 pnpm db:seed
 ```
 
-| Service             | Address                                 | What it is                                                |
-| ------------------- | --------------------------------------- | --------------------------------------------------------- |
-| Postgres 18         | `localhost:5432`                        | `postgres://lifepilot:lifepilot@localhost:5432/lifepilot` |
-| Redis               | `localhost:6379`                        | Offline Redis. Deployed cache stays on Upstash            |
-| MinIO-compatible S3 | `localhost:9000` (console `9001`)       | Silo image. User `lifepilot`, password `lifepilot`        |
-| Mailpit             | SMTP `1025`, UI `http://127.0.0.1:8025` | Local email inbox                                         |
-| OTel collector      | gRPC `4317`, HTTP `4318`                | Prints OTLP to its log. The apps do not export yet        |
-| QStash dev server   | `http://127.0.0.1:8080` (logs `8081`)   | `qstash dev`. Reaches the host as `host.docker.internal`  |
+| Service             | Address                                 | What it is                                                   |
+| ------------------- | --------------------------------------- | ------------------------------------------------------------ |
+| Postgres 18         | `localhost:5432`                        | `postgres://lifepilot:lifepilot@localhost:5432/lifepilot`    |
+| Redis               | `localhost:6379`                        | Offline Redis. Deployed cache stays on Upstash               |
+| MinIO-compatible S3 | `localhost:9000` (console `9001`)       | Silo image. User `lifepilot`, password `lifepilot`           |
+| Mailpit             | SMTP `1025`, UI `http://127.0.0.1:8025` | Local email inbox                                            |
+| OTel collector      | gRPC `4317`, HTTP `4318`                | Prints OTLP to its log. Apps export when the endpoint is set |
+| QStash dev server   | `http://127.0.0.1:8080` (logs `8081`)   | `qstash dev`. Reaches the host as `host.docker.internal`     |
 
 To prove a signed delivery, start the worker with the `.env` from `.env.example` (it contains the published local-dev signing keys) and run:
 
@@ -86,15 +86,25 @@ pnpm qstash:smoke
 
 ## Health
 
-`GET /health` on both processes returns `200` and JSON:
+`GET /health` and `GET /health/live` on both processes return `200` and JSON. Neither checks dependencies.
 
 ```json
 { "status": "ok", "service": "api" }
 ```
 
-The worker reports `"service": "worker"`. This is a process liveness check. Readiness probes (Postgres, Upstash Redis) arrive in PR-B1.5.
+The worker reports `"service": "worker"`.
 
-Send `X-Request-Id` to correlate a call. The API and the worker echo it. A missing or unsafe value is replaced with a UUID. Until tracing arrives in B1.5, that same value is `traceId` on every error.
+`GET /health/ready` reads the process environment on that request and pings Postgres (`select 1`) and Redis. Redis uses `UPSTASH_REDIS_REST_URL` plus `UPSTASH_REDIS_REST_TOKEN` when both are set (Upstash REST `GET /ping`), and otherwise `UPSTASH_REDIS_URL` (the compose Redis). A missing target or a failed ping returns `503` `application/problem+json`. The detail is a fixed sentence. It does not include the URL, password, or token. `/health` stays `200` while readiness is failing.
+
+## Logs and traces
+
+Each HTTP response writes one pino JSON line: `requestId`, `traceId`, method, path (no query string), status, and duration. Request and response bodies, auth headers, cookies, `Upstash-Signature`, tokens, passwords, emails, and phone numbers are redacted. Tests leave the logger silent unless a test captures it.
+
+OpenTelemetry starts from `apps/*/src/observability/register.ts` before the Nest app is imported (`node --import` on `start` and `dev`, and the first import in `main.ts`). It instruments HTTP, `pg`, ioredis, and undici (outbound fetch to Upstash, LLM providers, and BOG). Spans export OTLP/HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT` (the compose collector is `http://127.0.0.1:4318`). When that variable is unset, which is the test default, the process does not export.
+
+`SENTRY_DSN` stays optional. A missing DSN does not block boot. When it is set, Sentry events carry the active OpenTelemetry trace id. Sentry does not install its own tracer.
+
+Send `X-Request-Id` to correlate a call. The API and the worker echo it. A missing or unsafe value is replaced with a UUID. Problem `traceId` is the OpenTelemetry trace id while a span is active, and the request id otherwise. The log line includes both.
 
 ## Errors
 

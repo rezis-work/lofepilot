@@ -5,7 +5,7 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { type Observable } from 'rxjs';
-import { resolveRequestId } from '@lifepilot/shared';
+import { correlationIds, rememberTraceId } from '../../observability/trace.js';
 
 interface HeaderRequest {
   headers: Record<string, string | string[] | undefined>;
@@ -24,9 +24,10 @@ export class RequestIdInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<HeaderRequest>();
     const reply = context.switchToHttp().getResponse<HeaderReply>();
-    const requestId = resolveRequestId(request.headers['x-request-id']);
-    request.headers['x-request-id'] = requestId;
-    reply.header('x-request-id', requestId);
+    const ids = correlationIds(request.headers['x-request-id']);
+    request.headers['x-request-id'] = ids.requestId;
+    rememberTraceId(request, ids.traceId);
+    reply.header('x-request-id', ids.requestId);
     return next.handle();
   }
 }

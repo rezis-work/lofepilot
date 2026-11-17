@@ -14,8 +14,9 @@ import { z } from 'zod';
  *   DATABASE_URL stays in this tier after the Drizzle client lands. Nest does
  *   not open a connection during boot. createDatabase, migrate, and seed
  *   require the variable in every environment and fail with EnvValidationError
- *   when it is missing. B1.5 readiness is what should fail a probe when
- *   Postgres is down, instead of refusing to boot the HTTP process.
+ *   when it is missing. Readiness probes Postgres lazily on /health/ready and
+ *   does not import DatabaseModule, so OpenAPI export and dev boot still work
+ *   when DATABASE_URL is unset. A down or unconfigured database fails the probe.
  * - optional: not required in any environment yet. Validated only when set.
  *   `OPTIONAL_UNTIL` names the phase that should promote the key into
  *   `DEPLOYED_ENV_KEYS` once that code path ships. SENTRY_DSN stays optional
@@ -50,6 +51,7 @@ export const RUNTIME_ENV_KEYS = [
   'OPENAI_BASE_URL',
   'BOG_OAUTH_TOKEN_URL',
   'BOG_API_BASE_URL',
+  'OTEL_SERVICE_NAME',
 ] as const;
 
 export const DEPLOYED_ENV_KEYS = [
@@ -94,11 +96,12 @@ export const OPTIONAL_ENV_KEYS = [
   'TWILIO_AUTH_TOKEN',
   'SENTRY_DSN',
   'POSTHOG_KEY',
+  'OTEL_EXPORTER_OTLP_ENDPOINT',
 ] as const;
 
 /**
  * Phase that starts using the variable. Promote that key to DEPLOYED_ENV_KEYS
- * in that PR. SENTRY_DSN is the exception: B1.5 wires it, and it stays optional.
+ * in that PR. SENTRY_DSN and OTEL_EXPORTER_OTLP_ENDPOINT stay optional after B1.5.
  */
 export const OPTIONAL_UNTIL: Record<(typeof OPTIONAL_ENV_KEYS)[number], string> = {
   JWT_SIGNING_KEY: 'B2.4',
@@ -128,6 +131,8 @@ export const OPTIONAL_UNTIL: Record<(typeof OPTIONAL_ENV_KEYS)[number], string> 
   TWILIO_AUTH_TOKEN: 'B5.4',
   SENTRY_DSN: 'B1.5 (stays optional; a missing DSN must not block boot)',
   POSTHOG_KEY: 'B15.3',
+  OTEL_EXPORTER_OTLP_ENDPOINT:
+    'B1.5 (stays optional; unset means the process does not export traces)',
 };
 
 export const ENV_KEYS = [...RUNTIME_ENV_KEYS, ...DEPLOYED_ENV_KEYS, ...OPTIONAL_ENV_KEYS] as const;
@@ -141,6 +146,7 @@ const HTTPS_WHEN_DEPLOYED = [
   'BOG_FAIL_URL',
   'S3_ENDPOINT',
   'SENTRY_DSN',
+  'UPSTASH_REDIS_REST_URL',
 ] as const;
 
 const STORE_BILLING_KEYS = [
@@ -214,6 +220,8 @@ export interface ServiceEnv {
   TWILIO_AUTH_TOKEN?: string;
   SENTRY_DSN?: string;
   POSTHOG_KEY?: string;
+  OTEL_SERVICE_NAME: string;
+  OTEL_EXPORTER_OTLP_ENDPOINT?: string;
 }
 
 const looseUrl = urlWithProtocols('must be a URL', ['http:', 'https:']);
@@ -265,11 +273,16 @@ function buildServiceEnvSchema(service: ServiceName) {
           .default('development'),
         HOST: z.string().min(1, { error: 'must not be empty' }).default('0.0.0.0'),
         PORT: portSchema(DEFAULT_PORTS[service]),
+        OTEL_SERVICE_NAME: z
+          .string()
+          .min(1, { error: 'must not be empty' })
+          .default(service === 'api' ? 'lifepilot-api' : 'lifepilot-worker'),
+        OTEL_EXPORTER_OTLP_ENDPOINT: looseUrl.optional(),
         PUBLIC_API_URL: looseUrl.optional(),
         DATABASE_URL: postgresUrl.optional(),
         JWT_SIGNING_KEY: signingKey.optional(),
         KMS_KEY_ID: z.string().min(1).optional(),
-        UPSTASH_REDIS_REST_URL: httpsUrl.optional(),
+        UPSTASH_REDIS_REST_URL: looseUrl.optional(),
         UPSTASH_REDIS_REST_TOKEN: z.string().min(1).optional(),
         UPSTASH_REDIS_URL: redisUrl.optional(),
         QSTASH_TOKEN: z.string().min(1).optional(),

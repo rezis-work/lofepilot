@@ -31,4 +31,12 @@ describe('GET /health', () => {
       service: 'api',
     });
   });
+
+  it('aliases liveness to the same payload', async () => {
+    const response = await request(app.getHttpServer()).get('/health/live').expect(200);
+    expect(healthResponseSchema.parse(response.body)).toEqual({
+      status: 'ok',
+      service: 'api',
+    });
+  });
 });
