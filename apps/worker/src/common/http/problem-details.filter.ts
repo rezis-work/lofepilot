@@ -15,9 +15,9 @@ import {
   isInvalidJsonError,
   looksLikeInvalidJson,
   requestInstance,
-  resolveRequestId,
   writeProblem,
 } from '@lifepilot/shared';
+import { correlationIds, redactString, rememberTraceId } from '@lifepilot/api/observability';
 
 interface ProblemRequest {
   headers?: Record<string, string | string[] | undefined>;
@@ -35,11 +35,16 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const request = http.getRequest<ProblemRequest>();
-    const problem = describeException(exception, contextFrom(request));
+    const ids = correlationIds(request.headers?.['x-request-id']);
+    rememberTraceId(request, ids.traceId);
+    const problem = describeException(exception, {
+      traceId: ids.traceId,
+      instance: requestInstance(request.url),
+    });
     if (problem.status >= 500) {
       this.logger.error(loggedCause(exception));
     }
-    writeProblem(http.getResponse<ProblemResponse>(), problem);
+    writeProblem(http.getResponse<ProblemResponse>(), problem, ids.requestId);
   }
 }
 
@@ -58,13 +63,6 @@ function describeException(exception: unknown, context: ProblemContext): Problem
     });
   }
   return internalProblem(context);
-}
-
-function contextFrom(request: ProblemRequest): ProblemContext {
-  return {
-    traceId: resolveRequestId(request.headers?.['x-request-id']),
-    instance: requestInstance(request.url),
-  };
 }
 
 function httpExceptionDetail(exception: HttpException): string | undefined {
@@ -87,7 +85,7 @@ function httpExceptionDetail(exception: HttpException): string | undefined {
 
 function loggedCause(exception: unknown): string {
   if (exception instanceof Error) {
-    return exception.stack ?? exception.message;
+    return redactString(exception.stack ?? exception.message);
   }
   return 'Non-error exception';
 }

@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "nest build",
-    "dev": "nest start --watch",
-    "start": "node dist/main.js",
+    "dev": "nest start --watch --exec \"node --import ./dist/observability/register.js\"",
+    "start": "node --import ./dist/observability/register.js dist/main.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
@@ -19,12 +19,14 @@
     }
   },
   "dependencies": {
+    "@lifepilot/api": "workspace:*",
     "@lifepilot/config": "workspace:*",
     "@lifepilot/shared": "workspace:*",
     "@nestjs/common": "catalog:",
     "@nestjs/config": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
+    "@nestjs/terminus": "catalog:",
     "@upstash/qstash": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"

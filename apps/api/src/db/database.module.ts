@@ -5,9 +5,9 @@ import { closeDatabase, createDatabase, requireDatabaseUrl, type Database } from
 /**
  * Drizzle connection for later modules.
  *
- * AppModule does not import this. HTTP boot stays up without Postgres so
- * `pnpm dev` and the health tests keep working. B1.5 readiness should import
- * it and fail a probe when the database is down, instead of crashing boot.
+ * AppModule does not import this. HTTP boot and OpenAPI export stay up without
+ * Postgres. Readiness pings with a short-lived client on /health/ready and does
+ * not use this module, so a missing DATABASE_URL fails the probe instead of boot.
  * Constructing the provider throws EnvValidationError when DATABASE_URL is unset.
  */
 @Injectable()

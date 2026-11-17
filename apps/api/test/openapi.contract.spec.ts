@@ -56,7 +56,11 @@ describe('OpenAPI contract', () => {
   it('builds a public spec that Spectral accepts', async () => {
     const document = buildOpenApiDocument(app);
     expect(document.openapi).toBe('3.1.0');
-    expect(Object.keys(document.paths ?? {})).toEqual(['/health']);
+    expect(Object.keys(document.paths ?? {}).sort()).toEqual([
+      '/health',
+      '/health/live',
+      '/health/ready',
+    ]);
     expect(document.paths?.['/jobs/ping']).toBeUndefined();
     expect(document.components?.schemas).not.toHaveProperty('User');
     expect(document.components?.schemas).not.toHaveProperty('Users');
@@ -71,6 +75,8 @@ describe('OpenAPI contract', () => {
 
     const health = document.paths?.['/health']?.get;
     expect(health?.operationId).toBe('getHealth');
+    expect(document.paths?.['/health/live']?.get?.operationId).toBe('getLiveness');
+    expect(document.paths?.['/health/ready']?.get?.operationId).toBe('getReadiness');
     expect(health?.responses?.['200']).toBeDefined();
     expect(health?.responses?.default).toEqual({ $ref: '#/components/responses/Problem' });
 
@@ -106,7 +112,11 @@ describe('OpenAPI contract', () => {
     };
     expect(body).toMatchObject({
       openapi: '3.1.0',
-      paths: { '/health': { get: { operationId: 'getHealth' } } },
+      paths: {
+        '/health': { get: { operationId: 'getHealth' } },
+        '/health/live': { get: { operationId: 'getLiveness' } },
+        '/health/ready': { get: { operationId: 'getReadiness' } },
+      },
     });
     expect(body.paths?.['/jobs/ping']).toBeUndefined();
   });

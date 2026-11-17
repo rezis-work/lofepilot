@@ -175,8 +175,12 @@ export interface ProblemResponse {
   send(body: ProblemDetails): unknown;
 }
 
-export function writeProblem(reply: ProblemResponse, problem: ProblemDetails): void {
-  reply.header('x-request-id', problem.traceId);
+export function writeProblem(
+  reply: ProblemResponse,
+  problem: ProblemDetails,
+  requestId: string = problem.traceId,
+): void {
+  reply.header('x-request-id', requestId);
   reply.type(PROBLEM_CONTENT_TYPE);
   reply.status(problem.status);
   reply.send(problem);

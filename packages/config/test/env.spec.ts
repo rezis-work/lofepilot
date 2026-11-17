@@ -136,19 +136,38 @@ describe('env schema', () => {
         PUBLIC_API_URL: 'http://localhost:3000',
         JOBS_BASE_URL: 'http://127.0.0.1:3001/jobs',
         UPSTASH_REDIS_URL: 'redis://localhost:6379',
-      }).PUBLIC_API_URL,
-    ).toBe('http://localhost:3000');
+        UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:8079',
+        OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:4318',
+      }),
+    ).toMatchObject({
+      PUBLIC_API_URL: 'http://localhost:3000',
+      UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:8079',
+      OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:4318',
+    });
 
     const error = failure(
       'api',
       productionEnv({
         PUBLIC_API_URL: 'http://api.example.com',
         UPSTASH_REDIS_URL: 'redis://default:token@example.upstash.io:6379',
+        UPSTASH_REDIS_REST_URL: 'http://example.upstash.io',
       }),
     );
     expect(error.message).toContain('- PUBLIC_API_URL: must use https://');
     expect(error.message).toContain('- UPSTASH_REDIS_URL: must use rediss://');
+    expect(error.message).toContain('- UPSTASH_REDIS_REST_URL: must use https://');
     expect(error.message).not.toContain('token@');
+    expect(
+      parse('api', productionEnv({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://otel-collector:4318' }))
+        .OTEL_EXPORTER_OTLP_ENDPOINT,
+    ).toBe('http://otel-collector:4318');
+  });
+
+  it('defaults the service name and leaves the collector unset', () => {
+    expect(parse('api', {}).OTEL_SERVICE_NAME).toBe('lifepilot-api');
+    expect(parse('worker', {}).OTEL_SERVICE_NAME).toBe('lifepilot-worker');
+    expect(parse('api', {}).OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
+    expect(parse('api', { OTEL_SERVICE_NAME: 'api-a' }).OTEL_SERVICE_NAME).toBe('api-a');
   });
 
   it('rejects an unknown NODE_ENV', () => {
