@@ -12,21 +12,26 @@ import {
 } from '../src/db/index.js';
 
 describe('migrations against an ephemeral database', () => {
-  let container: StartedPostgreSqlContainer;
+  let container: StartedPostgreSqlContainer | undefined;
   let url = '';
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer('postgres:18-alpine')
-      .withDatabase('lifepilot')
-      .withUsername('lifepilot')
-      .withPassword('lifepilot')
-      .start();
-    url = container.getConnectionUri();
+    const serviceUrl = githubActionsDatabaseUrl();
+    if (serviceUrl) {
+      url = serviceUrl;
+    } else {
+      container = await new PostgreSqlContainer('postgres:18-alpine')
+        .withDatabase('lifepilot')
+        .withUsername('lifepilot')
+        .withPassword('lifepilot')
+        .start();
+      url = container.getConnectionUri();
+    }
     await migrateDatabase(url);
   }, 120_000);
 
   afterAll(async () => {
-    await container.stop();
+    await container?.stop();
   });
 
   it('applies on a clean database and seeds one demo user', async () => {
@@ -96,3 +101,15 @@ describe('migrations against an ephemeral database', () => {
     }
   });
 });
+
+/**
+ * GitHub Actions provides Postgres 18. A developer DATABASE_URL is ignored so
+ * `pnpm test` cannot migrate it. Local runs still start Testcontainers.
+ */
+function githubActionsDatabaseUrl(): string | undefined {
+  if (process.env['GITHUB_ACTIONS'] !== 'true') {
+    return undefined;
+  }
+  const url = process.env['DATABASE_URL'];
+  return url && url.length > 0 ? url : undefined;
+}

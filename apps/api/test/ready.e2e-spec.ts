@@ -16,7 +16,7 @@ const REDIS_TOKEN = 'test-redis-token';
 
 describe('GET /health/ready', () => {
   const exporter = new InMemorySpanExporter();
-  let container: StartedPostgreSqlContainer;
+  let container: StartedPostgreSqlContainer | undefined;
   let databaseUrl = '';
   let redis: Server;
   let redisOrigin = '';
@@ -26,12 +26,18 @@ describe('GET /health/ready', () => {
   beforeAll(async () => {
     startTelemetry({ defaultServiceName: 'lifepilot-api', traceExporter: exporter });
     logs = captureRequestLogs();
-    container = await new PostgreSqlContainer('postgres:18-alpine')
-      .withDatabase('lifepilot')
-      .withUsername('lifepilot')
-      .withPassword('lifepilot')
-      .start();
-    databaseUrl = container.getConnectionUri();
+    const serviceUrl =
+      process.env['GITHUB_ACTIONS'] === 'true' ? process.env['DATABASE_URL'] : undefined;
+    if (serviceUrl) {
+      databaseUrl = serviceUrl;
+    } else {
+      container = await new PostgreSqlContainer('postgres:18-alpine')
+        .withDatabase('lifepilot')
+        .withUsername('lifepilot')
+        .withPassword('lifepilot')
+        .start();
+      databaseUrl = container.getConnectionUri();
+    }
     redis = createServer((req, res) => {
       if (req.url?.startsWith('/ping') && req.headers.authorization === `Bearer ${REDIS_TOKEN}`) {
         res.setHeader('content-type', 'application/json');
@@ -65,7 +71,7 @@ describe('GET /health/ready', () => {
     await new Promise<void>((resolve, reject) => {
       redis.close((error) => (error ? reject(error) : resolve()));
     });
-    await container.stop();
+    await container?.stop();
   });
 
   it('returns 200, one log line, and postgres plus Upstash spans', async () => {
