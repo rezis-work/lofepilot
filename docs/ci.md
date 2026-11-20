@@ -19,7 +19,7 @@ Node comes from `.nvmrc` (26.13.1). pnpm 12.21.0 is installed with `pnpm/action-
 | Trivy filesystem  | `trivy fs` for HIGH and CRITICAL vulnerabilities that have a fix                                     |
 | Trivy image       | The same scan for both images                                                                        |
 | PR title          | Pull requests only. See the title rules below                                                        |
-| CodeQL            | JavaScript and TypeScript analysis in the CodeQL workflow                                            |
+| CodeQL            | JavaScript and TypeScript analysis. SARIF is an artefact until code scanning is enabled               |
 
 The check name is the job `name`. Branch protection matches that string. The checks page groups them under the workflow, so the row may read `CI / Lint` while the status context is `Lint`. Confirm with:
 
@@ -38,6 +38,10 @@ The integration job runs on `ubuntu-latest`, which provides Docker.
 Those URLs are used only when `GITHUB_ACTIONS=true`. A local `pnpm test` still starts Testcontainers and does not migrate a `DATABASE_URL` that happens to be set in the shell. `pnpm test:unit` skips the migration, readiness, Redis service, and QStash delivery files. `pnpm test:integration` runs only those files.
 
 OpenAPI export still does not need `DATABASE_URL`. The OpenAPI job does not set it.
+
+## CodeQL
+
+Code scanning is not enabled on this private repository, so the CodeQL action cannot upload results to the Security tab. The workflow still analyzes JavaScript and TypeScript and uploads the SARIF file as the `codeql-sarif` artefact. After code scanning is turned on in the repository settings, set `upload: always` in `.github/workflows/codeql.yml`.
 
 ## Images
 
