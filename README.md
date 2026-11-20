@@ -24,20 +24,22 @@ pnpm install
 
 ## Scripts
 
-| Script                | What it does                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------------- |
-| `pnpm dev`            | Builds shared packages, then boots the API on port 3000 and the worker on port 3001           |
-| `pnpm build`          | Compiles shared packages, the API, the worker, and the scripts                                |
-| `pnpm lint`           | ESLint (type-aware in TypeScript packages)                                                    |
-| `pnpm typecheck`      | `tsc --noEmit` with `strict` on                                                               |
-| `pnpm test`           | Vitest. Health checks, the env schema, a Postgres migration test, and a local QStash delivery |
-| `pnpm db:migrate`     | Apply `drizzle/` to `DATABASE_URL` after the API and script build                             |
-| `pnpm db:seed`        | Insert the demo user `demo@lifepilot.local`. Safe to run again                                |
-| `pnpm db:generate`    | Write a SQL migration from `apps/api/src/db/schema.ts`                                        |
-| `pnpm qstash:smoke`   | Publish one signed ping through the local QStash server to the worker                         |
-| `pnpm openapi:export` | Write `apps/api/openapi.json` from the Nest routes. Does not need `DATABASE_URL`              |
-| `pnpm openapi:lint`   | Export the spec, then Spectral-lint it with `.spectral.yaml`                                  |
-| `pnpm format`         | Prettier                                                                                      |
+| Script                  | What it does                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm dev`              | Builds shared packages, then boots the API on port 3000 and the worker on port 3001           |
+| `pnpm build`            | Compiles shared packages, the API, the worker, and the scripts                                |
+| `pnpm lint`             | ESLint (type-aware in TypeScript packages)                                                    |
+| `pnpm typecheck`        | `tsc --noEmit` with `strict` on                                                               |
+| `pnpm test`             | Vitest. Health checks, the env schema, a Postgres migration test, and a local QStash delivery |
+| `pnpm test:unit`        | The same suite without the Docker migration, readiness, and QStash delivery tests             |
+| `pnpm test:integration` | Those Docker tests. On GitHub Actions they use the Postgres, Redis, and QStash services       |
+| `pnpm db:migrate`       | Apply `drizzle/` to `DATABASE_URL` after the API and script build                             |
+| `pnpm db:seed`          | Insert the demo user `demo@lifepilot.local`. Safe to run again                                |
+| `pnpm db:generate`      | Write a SQL migration from `apps/api/src/db/schema.ts`                                        |
+| `pnpm qstash:smoke`     | Publish one signed ping through the local QStash server to the worker                         |
+| `pnpm openapi:export`   | Write `apps/api/openapi.json` from the Nest routes. Does not need `DATABASE_URL`              |
+| `pnpm openapi:lint`     | Export the spec, then Spectral-lint it with `.spectral.yaml`                                  |
+| `pnpm format`           | Prettier                                                                                      |
 
 ## Environment
 
@@ -143,6 +145,10 @@ pnpm --filter @lifepilot/api openapi:lint
 
 The export boots the API module and writes `apps/api/openapi.json`. That file is gitignored. CI in B1.6 publishes it. Spectral uses `.spectral.yaml`. Generating the document does not connect to Postgres. `users` is not in this spec; B2.1 extends that table.
 
+## CI
+
+Pull requests and pushes to `main` run lint, typecheck, unit tests, integration tests, OpenAPI export and lint, a Docker build, Trivy, and CodeQL. Required check names and the one-shot branch-protection command are in [docs/ci.md](docs/ci.md). `pnpm dev` and OpenAPI export still do not need `DATABASE_URL`.
+
 ## Layout
 
 ```
@@ -160,6 +166,8 @@ scripts/           migrate, seed, and the QStash smoke script
 config/            llm route table (later)
 drizzle/           SQL migrations
 docker-compose.yml local Postgres, Redis, MinIO, Mailpit, OTel, QStash
+Dockerfile         api and worker images (multi-stage, non-root)
+.github/workflows  CI and CodeQL
 evals/ load/ infra/ docs/
 ```
 

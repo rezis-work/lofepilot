@@ -11,6 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "test:unit": "vitest run --exclude test/migrate.spec.ts --exclude test/ready.e2e-spec.ts --exclude test/services.e2e-spec.ts",
+    "test:integration": "vitest run test/migrate.spec.ts test/ready.e2e-spec.ts test/services.e2e-spec.ts",
     "openapi:export": "pnpm exec turbo run build --filter=@lifepilot/api && node dist/openapi.js",
     "openapi:lint": "spectral lint openapi.json --ruleset ../../.spectral.yaml --fail-severity=error"
   },

@@ -10,7 +10,9 @@
     "start": "node --import ./dist/observability/register.js dist/main.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run --exclude test/qstash-delivery.e2e-spec.ts",
+    "test:integration": "vitest run test/qstash-delivery.e2e-spec.ts"
   },
   "exports": {
     "./qstash-local": {

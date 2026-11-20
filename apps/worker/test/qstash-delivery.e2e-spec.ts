@@ -12,6 +12,7 @@ describe('QStash dev server', () => {
   const seen: unknown[] = [];
   let app: NestFastifyApplication | undefined;
   let qstash: StartedTestContainer | undefined;
+  let qstashBaseUrl = '';
   let workerPort = 0;
   const previousCurrent = process.env['QSTASH_CURRENT_SIGNING_KEY'];
   const previousNext = process.env['QSTASH_NEXT_SIGNING_KEY'];
@@ -37,12 +38,19 @@ describe('QStash dev server', () => {
     await app.listen(0, '0.0.0.0');
     workerPort = Number(new URL(await app.getUrl()).port);
 
-    qstash = await new GenericContainer('public.ecr.aws/upstash/qstash:latest')
-      .withCommand(['qstash', 'dev'])
-      .withExposedPorts(8080)
-      .withExtraHosts([{ host: 'host.docker.internal', ipAddress: 'host-gateway' }])
-      .withWaitStrategy(Wait.forLogMessage(/development server/i))
-      .start();
+    const serviceUrl =
+      process.env['GITHUB_ACTIONS'] === 'true' ? process.env['QSTASH_URL'] : undefined;
+    if (serviceUrl) {
+      qstashBaseUrl = serviceUrl.replace(/\/$/, '');
+    } else {
+      qstash = await new GenericContainer('public.ecr.aws/upstash/qstash:latest')
+        .withCommand(['qstash', 'dev'])
+        .withExposedPorts(8080)
+        .withExtraHosts([{ host: 'host.docker.internal', ipAddress: 'host-gateway' }])
+        .withWaitStrategy(Wait.forLogMessage(/development server/i))
+        .start();
+      qstashBaseUrl = `http://127.0.0.1:${String(qstash.getMappedPort(8080))}`;
+    }
   }, 120_000);
 
   afterAll(async () => {
@@ -53,12 +61,12 @@ describe('QStash dev server', () => {
   });
 
   it('delivers a signed ping to the worker', async () => {
-    if (!qstash) {
+    if (qstashBaseUrl.length === 0) {
       throw new Error('QStash dev server did not start');
     }
     const client = new Client({
       token: QSTASH_LOCAL_DEV.token,
-      baseUrl: `http://127.0.0.1:${String(qstash.getMappedPort(8080))}`,
+      baseUrl: qstashBaseUrl,
       devMode: false,
     });
     await client.publishJSON({

@@ -1,0 +1,233 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# OTEL_EXPORTER_OTLP_ENDPOINT and SENTRY_DSN are left unset on every job.
+# Tests do not export traces, and a missing collector does not fail the run.
+# SENTRY_DSN stays optional.
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm exec turbo run test:unit --force
+
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgres://lifepilot:lifepilot@127.0.0.1:5432/lifepilot
+      UPSTASH_REDIS_URL: redis://127.0.0.1:6379
+      QSTASH_URL: http://127.0.0.1:8080
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: lifepilot
+          POSTGRES_PASSWORD: lifepilot
+          POSTGRES_DB: lifepilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lifepilot -d lifepilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Start the QStash dev server
+        run: |
+          docker run -d --name qstash \
+            --add-host=host.docker.internal:host-gateway \
+            -p 8080:8080 \
+            public.ecr.aws/upstash/qstash:latest \
+            qstash dev
+          for _ in $(seq 1 60); do
+            if docker logs qstash 2>&1 | grep -qi 'development server'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs qstash
+          exit 1
+      - name: Run integration tests
+        run: pnpm exec turbo run test:integration --force
+
+  openapi:
+    name: OpenAPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm openapi:export
+      - run: pnpm openapi:lint
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openapi
+          path: apps/api/openapi.json
+          if-no-files-found: error
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the api image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: api
+          push: false
+          load: true
+          tags: lifepilot-api:ci
+          cache-from: type=gha,scope=lifepilot
+          cache-to: type=gha,scope=lifepilot,mode=max
+      - name: Build the worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: worker
+          push: false
+          load: true
+          tags: lifepilot-worker:ci
+          cache-from: type=gha,scope=lifepilot
+          cache-to: type=gha,scope=lifepilot,mode=max
+
+  trivy-fs:
+    name: Trivy filesystem
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan the repository
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-dirs: node_modules,.git
+
+  trivy-image:
+    name: Trivy image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the api image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: api
+          push: false
+          load: true
+          tags: lifepilot-api:ci
+          cache-from: type=gha,scope=lifepilot
+      - name: Build the worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: worker
+          push: false
+          load: true
+          tags: lifepilot-worker:ci
+          cache-from: type=gha,scope=lifepilot
+      - name: Scan the api image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: lifepilot-api:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Scan the worker image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: lifepilot-worker:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  pr-title:
+    name: PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Lint the pull request title
+        uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            chore
+            docs
+            ci
+            refactor
+            test
+            perf
+            build
+            PR-B[0-9]+\.[0-9]+
+          requireScope: false
+          headerPattern: '^(PR-B[0-9]+\.[0-9]+|feat|fix|chore|docs|ci|refactor|test|perf|build)(?:\(([^)]+)\))?: (.+)$'
+          headerPatternCorrespondence: type, scope, subject
