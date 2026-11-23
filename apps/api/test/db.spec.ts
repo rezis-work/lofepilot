@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EnvValidationError } from '@lifepilot/config';
 import { describe, expect, it } from 'vitest';
-import { isUuidV7, newId, requireDatabaseUrl } from '../src/db/index.js';
+import { isUuidV7, migrationsFolder, newId, requireDatabaseUrl } from '../src/db/index.js';
 
 describe('database helpers', () => {
   it('generates a UUIDv7', () => {
@@ -27,6 +30,22 @@ describe('database helpers', () => {
       } else {
         process.env['DATABASE_URL'] = previous;
       }
+    }
+  });
+
+  it('uses DRIZZLE_MIGRATIONS_DIR when that directory exists', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lifepilot-drizzle-'));
+    const previous = process.env['DRIZZLE_MIGRATIONS_DIR'];
+    process.env['DRIZZLE_MIGRATIONS_DIR'] = dir;
+    try {
+      expect(migrationsFolder()).toBe(dir);
+    } finally {
+      if (previous === undefined) {
+        delete process.env['DRIZZLE_MIGRATIONS_DIR'];
+      } else {
+        process.env['DRIZZLE_MIGRATIONS_DIR'] = previous;
+      }
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

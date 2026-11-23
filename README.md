@@ -147,7 +147,7 @@ The export boots the API module and writes `apps/api/openapi.json`. That file is
 
 ## CI
 
-Pull requests and pushes to `main` run lint, typecheck, unit tests, integration tests, OpenAPI export and lint, a Docker build, Trivy, and CodeQL. Required check names and the one-shot branch-protection command are in [docs/ci.md](docs/ci.md). `pnpm dev` and OpenAPI export still do not need `DATABASE_URL`.
+Pull requests and pushes to `main` run lint, typecheck, unit tests, integration tests, OpenAPI export and lint, a Docker build, Trivy, and CodeQL. Required check names and the one-shot branch-protection command are in [docs/ci.md](docs/ci.md). A green CI run on `main` deploys staging. The steps, the secrets checklist, and rollback are in [docs/deploy.md](docs/deploy.md). `pnpm dev` and OpenAPI export still do not need `DATABASE_URL`.
 
 ## Layout
 
@@ -167,7 +167,10 @@ config/            llm route table (later)
 drizzle/           SQL migrations
 docker-compose.yml local Postgres, Redis, MinIO, Mailpit, OTel, QStash
 Dockerfile         api and worker images (multi-stage, non-root)
-.github/workflows  CI and CodeQL
+fly.api.toml       Fly API app in fra. Release command applies migrations
+fly.worker.toml    Fly worker app in fra. Public HTTPS for QStash
+infra/             Idempotent provisioning scripts. Not run by CI
+.github/workflows  CI, CodeQL, and deploy
 evals/ load/ infra/ docs/
 ```
 

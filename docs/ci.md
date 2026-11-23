@@ -19,7 +19,7 @@ Node comes from `.nvmrc` (26.13.1). pnpm 12.21.0 is installed with `pnpm/action-
 | Trivy filesystem  | `trivy fs` for HIGH and CRITICAL vulnerabilities that have a fix                                     |
 | Trivy image       | The same scan for both images                                                                        |
 | PR title          | Pull requests only. See the title rules below                                                        |
-| CodeQL            | JavaScript and TypeScript analysis. SARIF is an artefact until code scanning is enabled               |
+| CodeQL            | JavaScript and TypeScript analysis. SARIF is an artefact until code scanning is enabled              |
 
 The check name is the job `name`. Branch protection matches that string. The checks page groups them under the workflow, so the row may read `CI / Lint` while the status context is `Lint`. Confirm with:
 
@@ -42,6 +42,10 @@ OpenAPI export still does not need `DATABASE_URL`. The OpenAPI job does not set 
 ## CodeQL
 
 Code scanning is not enabled on this private repository, so the CodeQL action cannot upload results to the Security tab. The workflow still analyzes JavaScript and TypeScript and uploads the SARIF file as the `codeql-sarif` artefact. After code scanning is turned on in the repository settings, set `upload: always` in `.github/workflows/codeql.yml`.
+
+## Deploy
+
+`.github/workflows/deploy.yml` is not a required check. It runs after the CI workflow succeeds on `main`, and on a manual production dispatch. When `FLY_API_TOKEN` is unset the workflow says so and skips. The run stays green. Do not add the deploy job names to branch protection. See [deploy.md](deploy.md).
 
 ## Images
 
