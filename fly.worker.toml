@@ -1,0 +1,46 @@
+# Worker image. Staging app name is the default. Production deploy passes
+# --app lifepilot-worker and rewrites NODE_ENV to production.
+# http_service is public HTTPS so QStash can POST /jobs/ping.
+# There is no release_command. Migrations run on the api app.
+
+app = "lifepilot-worker-staging"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "worker"
+
+[env]
+  NODE_ENV = "staging"
+  HOST = "0.0.0.0"
+  PORT = "3001"
+  OTEL_SERVICE_NAME = "lifepilot-worker"
+
+[http_service]
+  internal_port = 3001
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "30s"
+    method = "GET"
+    path = "/health/live"
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "40s"
+    method = "GET"
+    path = "/health/ready"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[deploy]
+  strategy = "rolling"

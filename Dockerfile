@@ -26,7 +26,11 @@ COPY scripts ./scripts
 COPY drizzle ./drizzle
 RUN pnpm build \
   && pnpm --filter @lifepilot/api deploy --prod /out/api \
-  && pnpm --filter @lifepilot/worker deploy --prod /out/worker
+  && pnpm --filter @lifepilot/worker deploy --prod /out/worker \
+  && rm -rf \
+    /out/api/src /out/api/test /out/api/eslint.config.mjs /out/api/nest-cli.json \
+    /out/api/drizzle.config.ts /out/api/openapi.json \
+    /out/worker/src /out/worker/test /out/worker/eslint.config.mjs /out/worker/nest-cli.json
 
 FROM node:26.13.1-bookworm-slim AS runtime
 # The bundled npm tree has fixable highs. The process does not need npm or Corepack.
@@ -39,13 +43,20 @@ ENV NODE_ENV=production
 
 FROM runtime AS api
 COPY --from=build --chown=app:app /out/api /app
-COPY --from=build --chown=app:app /app/drizzle /drizzle
+COPY --from=build --chown=app:app /app/drizzle /app/drizzle
 USER app
+ENV PORT=3000
+ENV DRIZZLE_MIGRATIONS_DIR=/app/drizzle
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/health/live').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "--import", "./dist/observability/register.js", "dist/main.js"]
 
 FROM runtime AS worker
 COPY --from=build --chown=app:app /out/worker /app
 USER app
+ENV PORT=3001
 EXPOSE 3001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3001/health/live').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "--import", "./dist/observability/register.js", "dist/main.js"]

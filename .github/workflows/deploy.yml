@@ -1,0 +1,152 @@
+name: Deploy
+
+# Runs after the CI workflow succeeds on main, and on a manual dispatch.
+# Production waits on the GitHub environment "production".
+# This workflow is not a required pull-request check. Do not add its jobs to
+# branch protection. If FLY_API_TOKEN is missing the jobs skip and the run stays green.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Fly environment to deploy
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Check deploy secrets
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.token.outputs.ready }}
+    steps:
+      - id: token
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "${FLY_API_TOKEN}" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "FLY_API_TOKEN is not set. Skipping deploy."
+            echo "Create a Fly deploy token and add it as the FLY_API_TOKEN GitHub Actions secret, then re-run this workflow."
+            echo "App secrets and the first-time checklist are in docs/deploy.md."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  deploy-staging-api:
+    name: Deploy staging API
+    needs: gate
+    if: >-
+      needs.gate.outputs.ready == 'true' &&
+      (
+        github.event_name == 'workflow_run' ||
+        (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@v1.4
+      - name: Deploy the staging API
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --config fly.api.toml --app lifepilot-api-staging --ha=false
+
+  deploy-staging-worker:
+    name: Deploy staging worker
+    needs: deploy-staging-api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@v1.4
+      - name: Deploy the staging worker
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --config fly.worker.toml --app lifepilot-worker-staging --ha=false
+
+  smoke-staging:
+    name: Smoke test staging
+    needs: deploy-staging-worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check staging health and OpenAPI
+        run: |
+          set -euo pipefail
+          smoke() {
+            local url="$1"
+            curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "$url" >/dev/null
+          }
+          smoke "https://lifepilot-api-staging.fly.dev/health/ready"
+          smoke "https://lifepilot-worker-staging.fly.dev/health/ready"
+          document="$(curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "https://lifepilot-api-staging.fly.dev/openapi.json")"
+          printf '%s' "$document" | grep -q '"openapi"'
+
+  deploy-production-api:
+    name: Deploy production API
+    needs: gate
+    if: needs.gate.outputs.ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.environment == 'production'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@v1.4
+      - name: Deploy the production API
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          rendered="$(mktemp)"
+          awk '$1 == "NODE_ENV" && $3 == "\"staging\"" { print "  NODE_ENV = \"production\""; next } { print }' fly.api.toml > "$rendered"
+          flyctl deploy --remote-only --config "$rendered" --app lifepilot-api --ha=false
+
+  deploy-production-worker:
+    name: Deploy production worker
+    needs: deploy-production-api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@v1.4
+      - name: Deploy the production worker
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          rendered="$(mktemp)"
+          awk '$1 == "NODE_ENV" && $3 == "\"staging\"" { print "  NODE_ENV = \"production\""; next } { print }' fly.worker.toml > "$rendered"
+          flyctl deploy --remote-only --config "$rendered" --app lifepilot-worker --ha=false
+
+  smoke-production:
+    name: Smoke test production
+    needs: deploy-production-worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production health and OpenAPI
+        run: |
+          set -euo pipefail
+          smoke() {
+            local url="$1"
+            curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "$url" >/dev/null
+          }
+          smoke "https://lifepilot-api.fly.dev/health/ready"
+          smoke "https://lifepilot-worker.fly.dev/health/ready"
+          document="$(curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors "https://lifepilot-api.fly.dev/openapi.json")"
+          printf '%s' "$document" | grep -q '"openapi"'
